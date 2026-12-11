@@ -52,7 +52,9 @@ WORKDIR /src
 # Module deps first for layer caching.
 COPY go.mod go.sum ./
 RUN go mod download
+RUN go install github.com/google/go-licenses/v2@v2.0.1
 
+COPY LICENSE ./
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 # The embed source has to be present at compile time — pull from the
@@ -66,6 +68,9 @@ ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w" \
     -o /out/mast-web-server ./cmd/mast-web-server
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
+    go-licenses save ./cmd/mast-web-server \
+    --save_path=/out/THIRD_PARTY_LICENSES
 
 # ── runtime ────────────────────────────────────────────────────────────
 # Distroless picks the correct-arch base automatically from buildx's
@@ -73,6 +78,8 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
 # binary produced by go-stage. No execution in this layer.
 FROM gcr.io/distroless/static:nonroot
 COPY --from=go-stage /out/mast-web-server /mast-web-server
+COPY --from=go-stage /src/LICENSE /usr/share/doc/mast-web/LICENSE
+COPY --from=go-stage /out/THIRD_PARTY_LICENSES /usr/share/doc/mast-web/THIRD_PARTY_LICENSES
 
 # The attach-core conformance fixtures (~96KB of JSONL next to a ~10MB
 # binary). --mode=mock is a shipped mode of this binary, but it reads

@@ -7,7 +7,6 @@ node_modules/
 # Docs + repo metadata not needed in the image build.
 docs/
 *.md
-LICENSE
 .git/
 .github/
 .claude/

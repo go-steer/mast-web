@@ -52,6 +52,7 @@ STEPS=(
   "build           dev/tools/build"
   "go-build        dev/tools/go-build"
   "go-test         dev/tools/go-test"
+  "licenses        dev/tools/verify-licenses"
 )
 
 failures=()

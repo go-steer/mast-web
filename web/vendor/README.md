@@ -22,8 +22,11 @@ Previously loaded from `cdn.jsdelivr.net` at runtime; vendored because:
 | `marked-highlight-2.2.4.umd.js` | `marked-highlight` | 2.2.4 | `https://cdn.jsdelivr.net/npm/marked-highlight@2.2.4/lib/index.umd.js` |
 | `highlight-11.12.0.min.js` | `highlight.js` | 11.12.0 | `https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.12.0/build/highlight.min.js` |
 
-Licenses: marked — MIT; marked-highlight — MIT; highlight.js — BSD-3-Clause. Each file
-retains its upstream license banner.
+Licenses: marked — MIT; marked-highlight — MIT; highlight.js — BSD-3-Clause. Full
+upstream license texts and copyright notices live in `THIRD_PARTY_LICENSES.txt`
+(copied into `dist/vendor/THIRD_PARTY_LICENSES.txt` and
+`internal/webui/dist/vendor/THIRD_PARTY_LICENSES.txt` by `dev/tools/build` so
+release tarballs and embedded builds ship them automatically).
 
 ## Note on the highlight.js source URL
 
@@ -36,10 +39,9 @@ highlighting never actually worked. The browser bundle lives in the separate
 
 ## Refreshing
 
-Bump the version in the URL, re-download, rename to match the new version, and update both
-this table and the `<script>` tags in `web/solo.html` and `web/spatial.html`. Verify the
-file is a browser bundle
-before committing:
+Bump the version in the URL, re-download, rename to match the new version, and update
+this table, `THIRD_PARTY_LICENSES.txt`, and the `<script>` tags in `web/solo.html` and
+`web/spatial.html`. Verify the file is a browser bundle before committing:
 
 ```sh
 grep -c 'require(' web/vendor/<file>.js   # must be 0

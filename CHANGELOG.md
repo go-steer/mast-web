@@ -27,7 +27,15 @@ message.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **[embedders]** `vendor/THIRD_PARTY_LICENSES.txt` containing full upstream
+  license texts and copyright notices for the vendored browser bundles
+  (`marked`, `marked-highlight`, `highlight.js`), automatically included in
+  `dist/` and `mast-web-<tag>.tar.gz`.
+- **[hosting]** Container images now bundle `LICENSE` and Go dependency
+  licenses under `/usr/share/doc/mast-web/` and publish SPDX SBOM attestations
+  on release builds.
 
 ## [0.7.0] - 2026-10-10
 

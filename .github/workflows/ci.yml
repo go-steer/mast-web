@@ -98,6 +98,8 @@ jobs:
         run: dev/ci/presubmits/go-build
       - name: Test
         run: dev/ci/presubmits/go-test
+      - name: Licenses
+        run: dev/ci/presubmits/verify-licenses
 
   image:
     name: image (build only)

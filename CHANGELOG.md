@@ -27,15 +27,31 @@ message.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.7.1] - 2026-12-11
+
+Release-compliance patch with third-party license notices for embedded and
+hosted artifacts, permissive-license CI enforcement, and container image SBOM
+attestations. No UI or attach-protocol changes since v0.7.0.
+
 ### Added
 
-- **[embedders]** `vendor/THIRD_PARTY_LICENSES.txt` containing full upstream
-  license texts and copyright notices for the vendored browser bundles
-  (`marked`, `marked-highlight`, `highlight.js`), automatically included in
-  `dist/` and `mast-web-<tag>.tar.gz`.
-- **[hosting]** Container images now bundle `LICENSE` and Go dependency
-  licenses under `/usr/share/doc/mast-web/` and publish SPDX SBOM attestations
-  on release builds.
+- **Third-party license notices for vendored browser libraries.** *[embedders]*
+  Added `web/vendor/THIRD_PARTY_LICENSES.txt` with full upstream license texts
+  and copyright notices for `marked` (12.0.2), `marked-highlight` (2.2.4), and
+  `highlight.js` (11.12.0), copied into `dist/vendor/THIRD_PARTY_LICENSES.txt`
+  and shipped automatically in `mast-web-<tag>.tar.gz` and embedded builds.
+  (#154)
+- **Container license notices and SPDX SBOM attestations.** *[hosting]*
+  `ghcr.io/go-steer/mast-web` images now bundle `LICENSE` and Go dependency
+  license notices under `/usr/share/doc/mast-web/` and publish BuildKit SPDX
+  SBOM attestations on release builds. (#154)
+- **Permissive-license presubmit.** Added `dev/tools/verify-licenses` (wired
+  into `dev/tools/ci` and CI) checking Go dependencies via `go-licenses/v2`
+  against permissive licenses (`Apache-2.0`, `MIT`, `BSD-2-Clause`,
+  `BSD-3-Clause`, `ISC`) and verifying `web/vendor/THIRD_PARTY_LICENSES.txt`
+  covers every vendored browser asset. (#154)
 
 ## [0.7.0] - 2026-10-10
 
@@ -797,7 +813,8 @@ First release of `mast-web-<tag>.tar.gz` as the canonical artifact for
 downstream agent binaries to fetch and embed via `go:embed`. See
 [`docs/web-design.md`](docs/web-design.md) for how the embedding works.
 
-[Unreleased]: https://github.com/go-steer/mast-web/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/go-steer/mast-web/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/go-steer/mast-web/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/go-steer/mast-web/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/go-steer/mast-web/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/go-steer/mast-web/compare/v0.4.0...v0.5.0

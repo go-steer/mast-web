@@ -1,6 +1,6 @@
 module github.com/go-steer/mast-web
 
-go 1.26.6
+go 1.26.12
 
 require (
 	github.com/go-steer/purser v0.1.0

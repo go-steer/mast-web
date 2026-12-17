@@ -27,7 +27,12 @@ message.
 
 ## [Unreleased]
 
-Nothing yet.
+### Security
+
+- **mast-web builds on Go 1.26.12, the latest 1.26 patch.** go.mod's `go`
+  directive moves from 1.26.6, so CI, govulncheck and source builds use a
+  Go with that release's security fixes. Building from source now needs Go
+  1.26.12 or newer, which `GOTOOLCHAIN=auto` (the default) fetches.
 
 ## [0.8.0] - 2026-12-17
 

@@ -1,0 +1,6 @@
+{"event": "capabilities", "data": {"protocol_version": "1.21.0", "event_types": ["capabilities", "status-update", "usage-update", "inbox", "turn-complete", "turn-error", "guardrail-trip", "watchdog-alert", "agent", "pause", "wake"], "server": "core-agent", "features": {"interrupt": true, "pause": true, "guardrails": true}}}
+{"event": "status-update", "data": {"model": "gemini-2.5-flash", "provider": "vertex", "turn_state": "streaming", "context_pct": 14, "perm_mode": "prompt"}}
+{"event": "watchdog-alert", "data": {"signal": "spend-without-progress", "severity": "warn", "reason": "session spent $0.62 across 10 model turns (total session spend $0.62) with no substantive progress (no file/artifact write, report, alert, or task checkpoint) — early cost-rate alert ($0.50 threshold, before the session ceiling)."}}
+{"event": "agent", "data": {"seq": 1, "event": {"Author": "assistant", "Partial": false, "Content": {"parts": [{"text": "Continuing with a checkpoint."}]}}}}
+{"event": "turn-complete", "data": {"model": "gemini-2.5-flash", "tokens_in": 120, "tokens_out": 9, "cost_usd": 0.0003, "latency_ms": 900}}
+{"event": "status-update", "data": {"model": "gemini-2.5-flash", "provider": "vertex", "turn_state": "idle", "context_pct": 14, "perm_mode": "prompt"}}

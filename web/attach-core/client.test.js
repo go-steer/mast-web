@@ -1656,4 +1656,53 @@ describe('AttachClient', () => {
       expect(events).toEqual([]);
     });
   });
+
+  describe('protocol v1.21.0–v1.22.0 sync', () => {
+    it('preserves max_inject_bytes from POST /sessions (v1.22.0)', async () => {
+      globalThis.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 201,
+        headers: new Headers(),
+        text: async () =>
+          JSON.stringify({
+            app: 'core-agent',
+            user: 'alice@example.com',
+            sessionID: 's-new',
+            url: 'http://daemon/sessions/core-agent/s-new',
+            max_inject_bytes: 65536,
+          }),
+      }));
+      const client = new AttachClient({ endpoint: 'https://example' });
+      const created = await client.createSession();
+      expect(created.maxInjectBytes).toBe(65536);
+      expect(client.maxInjectBytes).toBe(65536);
+    });
+
+    it('omits maxInjectBytes against pre-1.22.0 daemons', async () => {
+      globalThis.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 201,
+        headers: new Headers(),
+        text: async () =>
+          JSON.stringify({
+            app: 'core-agent',
+            user: 'alice@example.com',
+            sessionID: 's-old',
+            url: 'http://daemon/sessions/core-agent/s-old',
+          }),
+      }));
+      const client = new AttachClient({ endpoint: 'https://example' });
+      const created = await client.createSession();
+      expect('maxInjectBytes' in created).toBe(false);
+    });
+
+    it('emitsWatchdogAlerts gates on capabilities.event_types', () => {
+      const client = new AttachClient({ endpoint: 'https://example' });
+      expect(client.emitsWatchdogAlerts()).toBe(false);
+      client.capabilities = { event_types: ['capabilities', 'watchdog-alert'] };
+      expect(client.emitsWatchdogAlerts()).toBe(true);
+      client.capabilities = { event_types: ['capabilities', 'guardrail-trip'] };
+      expect(client.emitsWatchdogAlerts()).toBe(false);
+    });
+  });
 });

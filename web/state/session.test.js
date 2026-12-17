@@ -575,4 +575,42 @@ describe('state/session — factory', () => {
       expect(b.get().whoami).toBeNull();
     });
   });
+
+  describe('recordWatchdogAlert (v1.21.0)', () => {
+    it('records signal, severity, scope, reason, and cleared flag', () => {
+      const st = createSession();
+      expect(st.get().lastWatchdogAlert).toBeNull();
+      st.recordWatchdogAlert({
+        signal: 'spend-without-progress',
+        severity: 'warn',
+        reason: 'spent $0.62 over 10 turns',
+      });
+      expect(st.get().lastWatchdogAlert).toMatchObject({
+        signal: 'spend-without-progress',
+        severity: 'warn',
+        scope: '',
+        reason: 'spent $0.62 over 10 turns',
+        cleared: false,
+      });
+      st.recordWatchdogAlert({
+        signal: 'tools-without-text',
+        severity: 'warn',
+        cleared: true,
+        reason: 'superseded',
+      });
+      expect(st.get().lastWatchdogAlert.cleared).toBe(true);
+    });
+  });
+
+  describe('omitzero timestamp normalization (v1.22.0)', () => {
+    it('treats Go year-1 zero instant and omitted paused_since identically as null', () => {
+      const st = createSession();
+      st.applyPauseStatus({ paused: true, paused_since: '0001-01-01T00:00:00Z' });
+      expect(st.get().pause.since).toBeNull();
+      st.applyPauseEvent({ state: 'paused', at: '0001-01-01T00:00:00Z', reason: 'hold' });
+      expect(st.get().pause.since).toBeNull();
+      st.applyPauseStatus({ paused: true, paused_since: '2026-12-17T12:00:00Z' });
+      expect(st.get().pause.since).toBe('2026-12-17T12:00:00Z');
+    });
+  });
 });

@@ -820,6 +820,42 @@ describe('SlashRender', () => {
     it('omits the parenthetical when there is no reason', () => {
       expect(SlashRender.formatGuardrails(null)).not.toContain('(');
     });
+
+    it('renders turn and rolling 24h daily ceilings and would_retrip hint when present', () => {
+      const text = SlashRender.formatGuardrails({
+        watchdog: { mode: 'enforce', tripped: false },
+        cost_ceiling: {
+          max_turn_usd: 0.5,
+          session_cost_usd: 4.25,
+          max_session_usd: 10,
+          daily_cost_usd: 25.0,
+          max_daily_usd: 25.0,
+          tripped: true,
+          would_retrip: true,
+          reason: 'daily cap reached',
+        },
+        halted: true,
+      });
+      expect(text).toContain('Turn ceiling:  $0.50');
+      expect(text).toContain('Daily ceiling: $25.00 / $25.00 rolling 24h');
+      expect(text).toContain('/guardrails reset +<usd>');
+    });
+
+    it('renders the daily-cap refusal hint when an unlatched session hits the rolling 24h cap', () => {
+      const text = SlashRender.formatGuardrails({
+        watchdog: { mode: 'enforce', tripped: false },
+        cost_ceiling: {
+          session_cost_usd: 1.0,
+          max_session_usd: 10.0,
+          daily_cost_usd: 25.0,
+          max_daily_usd: 25.0,
+          tripped: false,
+        },
+        halted: false,
+      });
+      expect(text).toContain('Daily cap reached');
+      expect(text).toContain('/guardrails reset +<usd>');
+    });
   });
 
   describe('summarizeAgentEvent', () => {

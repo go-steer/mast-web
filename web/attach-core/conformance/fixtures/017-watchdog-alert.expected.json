@@ -1,0 +1,73 @@
+[
+  {
+    "type": "capabilities",
+    "data": {
+      "protocol_version": "1.21.0",
+      "event_types": [
+        "capabilities",
+        "status-update",
+        "usage-update",
+        "inbox",
+        "turn-complete",
+        "turn-error",
+        "guardrail-trip",
+        "watchdog-alert",
+        "agent",
+        "pause",
+        "wake"
+      ],
+      "server": "core-agent",
+      "features": {
+        "interrupt": true,
+        "pause": true,
+        "guardrails": true
+      }
+    }
+  },
+  {
+    "type": "status-update",
+    "data": {
+      "model": "gemini-2.5-flash",
+      "provider": "vertex",
+      "turn_state": "streaming",
+      "context_pct": 14,
+      "perm_mode": "prompt"
+    }
+  },
+  {
+    "type": "watchdog-alert",
+    "data": {
+      "signal": "spend-without-progress",
+      "severity": "warn",
+      "reason": "session spent $0.62 across 10 model turns (total session spend $0.62) with no substantive progress (no file/artifact write, report, alert, or task checkpoint) — early cost-rate alert ($0.50 threshold, before the session ceiling)."
+    }
+  },
+  {
+    "type": "stream-chunk",
+    "data": {
+      "text": "Continuing with a checkpoint.",
+      "partial": false,
+      "author": "assistant"
+    }
+  },
+  {
+    "type": "turn-complete",
+    "data": {
+      "model": "gemini-2.5-flash",
+      "tokens_in": 120,
+      "tokens_out": 9,
+      "cost_usd": 0.0003,
+      "latency_ms": 900
+    }
+  },
+  {
+    "type": "status-update",
+    "data": {
+      "model": "gemini-2.5-flash",
+      "provider": "vertex",
+      "turn_state": "idle",
+      "context_pct": 14,
+      "perm_mode": "prompt"
+    }
+  }
+]

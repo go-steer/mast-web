@@ -27,7 +27,20 @@ message.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Attach protocol v1.21.0–v1.22.0 sync.** *[embedders]* *[hosting]*
+  - Subscribe to and render non-terminal `watchdog-alert` SSE frames (v1.21.0, `core-agent#713`) with warn/critical severity styling and suppression of `cleared: true` alerts, plus conformance fixture `017-watchdog-alert` and mock endpoint `POST /_mock/watchdog-alert`.
+  - Preserve `max_inject_bytes` from `POST /sessions` responses (v1.22.0, `core-agent#1678`) in `AttachClient.createSession()` and the mock server.
+  - Render turn and rolling 24h daily cost ceilings (`max_turn_usd`, `daily_cost_usd` / `max_daily_usd`) and `would_retrip` hints in `/guardrails` (`core-agent#1275`), and accept `/guardrails reset +<usd>` shorthand matching `core-tui`.
+- **Running-subagents bar click-to-inspect & `/sub` alias.** *[embedders]*
+  - Clicking (or pressing Enter/Space on) a row in the running-subagents bar now opens that subagent's persisted turn log, matching `core-tui` v0.32.0 (`R-SUB-6`).
+  - Added `/sub` alias for `/subagents` (preserving server-advertised `/subagent` for specialist spawning).
+
+### Fixed
+
+- **Clear active turn on `/abandon`.** *[embedders]* Resuming a held session with `mode: "abandon"` (either via `/abandon` / the Abandon button or an unsolicited `pause` SSE frame) now cleanly ends any in-flight active turn so the thinking indicator and elapsed timer never wedge (parity with `core-tui#379`).
+- **Tolerate Go year-1 zero timestamps alongside omitted v1.22.0 `omitzero` fields.** *[embedders]* Both absent fields and `"0001-01-01T00:00:00Z"` on `paused_since` / `next_wake_at` normalize to unset so mixed-vintage daemons never show bogus scheduled wakes or timestamps (`core-agent#939`).
 
 ## [0.7.1] - 2026-12-11
 

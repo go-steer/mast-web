@@ -1047,6 +1047,16 @@
   color: var(--text-dim);
 }
 
+.term-agent[role='button'] {
+  cursor: pointer;
+}
+
+.term-agent[role='button']:hover,
+.term-agent[role='button']:focus-visible {
+  background: var(--border-soft);
+  outline: none;
+}
+
 .term-agent-glyph {
   display: inline-block;
   width: 1.4em;
@@ -1100,6 +1110,32 @@
 }
 
 .term .guardrail-trip-reason {
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+/* A non-terminal watchdog alert (v1.21.0, core-agent#713): yellow for
+   early warn signals, red for critical. */
+.term .watchdog-alert {
+  font-style: normal;
+  border-left: 2px solid var(--yellow);
+  padding-left: 8px;
+}
+
+.term .watchdog-alert[data-severity='critical'] {
+  border-left-color: var(--red);
+}
+
+.term .watchdog-alert-head {
+  color: var(--yellow);
+  letter-spacing: 0.04em;
+}
+
+.term .watchdog-alert[data-severity='critical'] .watchdog-alert-head {
+  color: var(--red);
+}
+
+.term .watchdog-alert-reason {
   color: var(--text);
   white-space: pre-wrap;
 }

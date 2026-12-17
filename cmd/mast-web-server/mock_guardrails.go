@@ -300,6 +300,53 @@ func (h *mockHandler) raiseGuardrailTrip(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// raiseWatchdogAlert publishes a non-terminal v1.21.0 `watchdog-alert`
+// frame (core-agent#713) on demand for smoke and unit tests.
+func (h *mockHandler) raiseWatchdogAlert(w http.ResponseWriter, r *http.Request) {
+	defer drainBody(r)
+	var req struct {
+		Session  string `json:"session"`
+		Signal   string `json:"signal"`
+		Severity string `json:"severity"`
+		Scope    string `json:"scope"`
+		Reason   string `json:"reason"`
+		Cleared  bool   `json:"cleared"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "watchdog-alert: invalid JSON\n")
+		return
+	}
+	sid := req.Session
+	if sid == "" {
+		sid = "smoke-session"
+	}
+	signal := req.Signal
+	if signal == "" {
+		signal = "spend-without-progress"
+	}
+	severity := req.Severity
+	if severity == "" {
+		severity = "warn"
+	}
+	reason := req.Reason
+	if reason == "" {
+		reason = "session spent $0.62 across 10 model turns with no substantive progress"
+	}
+	payload := map[string]any{
+		"signal":   signal,
+		"severity": severity,
+		"reason":   reason,
+	}
+	if req.Scope != "" {
+		payload["scope"] = req.Scope
+	}
+	if req.Cleared {
+		payload["cleared"] = true
+	}
+	h.publishJSON(sid, "watchdog-alert", payload)
+	writeJSON(w, http.StatusOK, map[string]any{"raised": true})
+}
+
 // ─── Durable rows (1.19.0) ───────────────────────────────────────────
 
 // nextEventID mints the id a durable row and its typed frame share.

@@ -1553,8 +1553,15 @@ window.MastTerminal = (function () {
     // Asleep until a scheduled wake. Only a running subagent counts: a
     // paused one shows as paused whatever it had scheduled, because the
     // gate is what the operator has to act on.
+    const ZERO_TIME_RE = /^0001-01-01T00:00:00(\.0+)?Z$/;
+    function nonZeroTimestamp(v) {
+      if (typeof v !== 'string') return '';
+      const s = v.trim();
+      return !s || ZERO_TIME_RE.test(s) ? '' : s;
+    }
+
     function agentScheduled(row) {
-      return row.status === 'running' && typeof row.next_wake_at === 'string' && !!row.next_wake_at;
+      return row.status === 'running' && !!nonZeroTimestamp(row.next_wake_at);
     }
 
     function observeAgents(rows, now) {
@@ -1616,9 +1623,26 @@ window.MastTerminal = (function () {
       return '';
     }
 
-    function agentRowEl(row, active, now) {
-      const el = mk('div', 'term-agent');
+    // Delegated click / keyboard inspection for the running-subagents bar
+    // (parity with core-tui v0.32.0 R-SUB-6). Delegated on agentsBar so the
+    // 1s tick can patch rows in place without dropping clicks or keyboard focus.
+    agentsBar.addEventListener('click', (e) => {
+      const target =
+        e.target && e.target.closest ? e.target.closest('.term-agent[data-agent-name]') : null;
+      if (target && target.dataset.agentName) subagentEvents([target.dataset.agentName]);
+    });
+    agentsBar.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const target =
+        e.target && e.target.closest ? e.target.closest('.term-agent[data-agent-name]') : null;
+      if (!target || !target.dataset.agentName) return;
+      e.preventDefault();
+      subagentEvents([target.dataset.agentName]);
+    });
+
+    function patchAgentRow(el, row, active, now) {
       el.dataset.status = row.status || '';
+      el.dataset.agentName = row.name || '';
       let glyph;
       let state = '';
       let report = row.last_report;
@@ -1630,28 +1654,71 @@ window.MastTerminal = (function () {
         // The reason it gave for sleeping is the best one-line account
         // of what it is doing while it sleeps.
         if (row.wake_detail) report = row.wake_detail;
-      } else if (row.status === 'paused') {
-        glyph = '‖';
-        state = 'paused';
-      } else if (active) {
-        glyph = '▶';
-        const started = Date.parse(row.started_at || '');
-        if (!isNaN(started)) state = formatAgentElapsed(now - started);
-      } else if (row.status === 'failed' || row.status === 'error') {
-        glyph = '✗';
-        state = row.status;
       } else {
-        glyph = '✓';
-        state = row.status || 'finished';
+        delete el.dataset.scheduled;
+        if (row.status === 'paused') {
+          glyph = '‖';
+          state = 'paused';
+        } else if (active) {
+          glyph = '▶';
+          const started = Date.parse(row.started_at || '');
+          if (!isNaN(started)) state = formatAgentElapsed(now - started);
+        } else if (row.status === 'failed' || row.status === 'error') {
+          glyph = '✗';
+          state = row.status;
+        } else {
+          glyph = '✓';
+          state = row.status || 'finished';
+        }
       }
-      el.appendChild(mk('span', 'term-agent-glyph', glyph));
-      el.appendChild(mk('span', 'term-agent-name', row.name));
-      if (state) el.appendChild(mk('span', 'term-agent-state', state));
       const head = reportHeadline(report);
-      if (head) el.appendChild(mk('span', 'term-agent-report', head));
-      // Cut at the edge by CSS; the whole report is a hover away.
-      if (typeof report === 'string' && report.trim()) el.title = report.trim();
+      let glyphEl = el.querySelector('.term-agent-glyph');
+      let nameEl = el.querySelector('.term-agent-name');
+      let stateEl = el.querySelector('.term-agent-state');
+      let reportEl = el.querySelector('.term-agent-report');
+      if (!glyphEl) {
+        glyphEl = mk('span', 'term-agent-glyph', glyph);
+        el.appendChild(glyphEl);
+      } else {
+        glyphEl.textContent = glyph;
+      }
+      if (!nameEl) {
+        nameEl = mk('span', 'term-agent-name', row.name);
+        el.appendChild(nameEl);
+      } else {
+        nameEl.textContent = row.name;
+      }
+      if (state) {
+        if (!stateEl) {
+          stateEl = mk('span', 'term-agent-state', state);
+          if (reportEl) el.insertBefore(stateEl, reportEl);
+          else el.appendChild(stateEl);
+        } else {
+          stateEl.textContent = state;
+        }
+      } else if (stateEl) {
+        stateEl.remove();
+      }
+      if (head) {
+        if (!reportEl) {
+          reportEl = mk('span', 'term-agent-report', head);
+          el.appendChild(reportEl);
+        } else {
+          reportEl.textContent = head;
+        }
+      } else if (reportEl) {
+        reportEl.remove();
+      }
+      const trimmedReport = typeof report === 'string' ? report.trim() : '';
+      el.title = trimmedReport || 'Click to inspect turn log';
       return el;
+    }
+
+    function agentRowEl(row, active, now) {
+      const el = mk('div', 'term-agent');
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
+      return patchAgentRow(el, row, active, now);
     }
 
     function subagentsLabel(c) {
@@ -1676,14 +1743,40 @@ window.MastTerminal = (function () {
         .concat(agentsView.finished.map((f) => ({ row: f.row, active: false })));
       const maxRows = agentsView.compact ? 1 : AGENTS_MAX_ROWS;
       const shown = all.length > maxRows ? maxRows - 1 : all.length;
-      agentsBar.replaceChildren();
+      const existing = new Map();
+      agentsBar.querySelectorAll('.term-agent[data-agent-name]').forEach((el) => {
+        existing.set(el.dataset.agentName, el);
+      });
+      const moreExisting = agentsBar.querySelector('.term-agent-more');
+      const desired = [];
       for (let i = 0; i < shown; i++) {
-        agentsBar.appendChild(agentRowEl(all[i].row, all[i].active, now));
+        const key = all[i].row.name || '';
+        const reused = key ? existing.get(key) : null;
+        if (reused) {
+          existing.delete(key);
+          desired.push(patchAgentRow(reused, all[i].row, all[i].active, now));
+        } else {
+          desired.push(agentRowEl(all[i].row, all[i].active, now));
+        }
       }
       if (shown < all.length) {
         const more =
           shown === 0 ? all.length + ' subagents' : '+ ' + (all.length - shown) + ' more';
-        agentsBar.appendChild(mk('div', 'term-agent term-agent-more', more + ' · /subagents'));
+        const moreText = more + ' · /subagents';
+        if (moreExisting) {
+          moreExisting.textContent = moreText;
+          desired.push(moreExisting);
+        } else {
+          desired.push(mk('div', 'term-agent term-agent-more', moreText));
+        }
+      } else if (moreExisting) {
+        moreExisting.remove();
+      }
+      existing.forEach((el) => el.remove());
+      for (let i = 0; i < desired.length; i++) {
+        if (agentsBar.children[i] !== desired[i]) {
+          agentsBar.insertBefore(desired[i], agentsBar.children[i] || null);
+        }
       }
       agentsBar.hidden = all.length === 0;
 
@@ -1718,6 +1811,37 @@ window.MastTerminal = (function () {
       place(div);
       scroll();
       return div;
+    }
+
+    // A non-terminal watchdog alert (v1.21.0, core-agent#713): early
+    // spend-without-progress or near-duplicate-tool-call warning before
+    // any halt or ceiling.
+    function addWatchdogAlert(d) {
+      const div = mk('div', 'message system watchdog-alert');
+      div.dataset.ts = stamp();
+      const sev = typeof d.severity === 'string' && d.severity ? d.severity : 'warn';
+      div.dataset.severity = sev;
+      const scope = typeof d.scope === 'string' && d.scope ? ' (' + d.scope + ')' : '';
+      const head = mk(
+        'div',
+        'watchdog-alert-head',
+        '⚠ watchdog alert · ' + (d.signal || 'unknown') + ' · ' + sev + scope
+      );
+      div.appendChild(head);
+      if (d.reason) div.appendChild(mk('div', 'watchdog-alert-reason', d.reason));
+      place(div);
+      scroll();
+      return div;
+    }
+
+    // End any in-flight operator/observer turn when a hold is abandoned
+    // (parity with core-tui#379): the backend drops the held work and
+    // emits no turn-complete / turn-error, so leaving activeTurn open
+    // would wedge the thinking indicator and elapsed timer.
+    function endAbandonedTurn() {
+      flushTurnClose();
+      const open = connection.getActiveTurn();
+      if (open && !open.done) open.finish(null, new TurnCanceled(true, ''));
     }
 
     function narrateHold(p) {
@@ -1862,6 +1986,10 @@ window.MastTerminal = (function () {
           // a backend that answers the route but is slow with the
           // frame; the frame that follows says the same thing.
           if (r.resumed !== false) session.applyPauseEvent({ state: 'resumed', mode: m });
+          if (m === 'abandon') {
+            ui.expectAbandonEchoAt = performance.now();
+            endAbandonedTurn();
+          }
           renderHold();
         }
         return r;
@@ -2347,6 +2475,17 @@ window.MastTerminal = (function () {
           // its command reports that itself (see "The hold").
           const ours = ui.holdRequest === (p.paused ? 'pause' : 'resume');
           if (p.paused !== was && !ours) narrateHold(p);
+          if (ev.data && ev.data.state === 'resumed' && ev.data.mode === 'abandon') {
+            const echoAt = ui.expectAbandonEchoAt || 0;
+            if (echoAt && performance.now() - echoAt < 3000) {
+              ui.expectAbandonEchoAt = 0;
+              const open = connection.getActiveTurn();
+              if (open && open.startedAt <= echoAt) endAbandonedTurn();
+            } else {
+              ui.expectAbandonEchoAt = 0;
+              endAbandonedTurn();
+            }
+          }
           renderHold();
           // Freshly held: go and find out whether the turn it
           // interrupted is still running. That bool exists on one
@@ -2379,6 +2518,20 @@ window.MastTerminal = (function () {
           if (d.halted_turn === true) ui.absorbCancel = true;
           refreshGuardrails();
           onChange(api, 'guardrail');
+          return;
+        }
+
+        // v1.21.0 (core-agent#713). Non-terminal advisory/critical watchdog
+        // alert (e.g. spend-without-progress, near-duplicate-tool-call).
+        // A cleared alert was superseded by assistant text before drain.
+        case 'watchdog-alert': {
+          const d = ev.data || {};
+          session.recordWatchdogAlert(d);
+          if (d.cleared !== true) {
+            drawHistory();
+            addWatchdogAlert(d);
+          }
+          onChange(api, 'watchdog-alert');
           return;
         }
 
@@ -3368,15 +3521,46 @@ window.MastTerminal = (function () {
       addSystemMessage(lines.join('\n'));
     }
 
-    // /guardrails [reset [watchdog|cost_ceiling|all] [budget]]
+    function parseBudgetToken(tok) {
+      if (typeof tok !== 'string') return NaN;
+      const clean = tok.startsWith('+') ? tok.slice(1) : tok;
+      if (!clean) return NaN;
+      const n = Number(clean);
+      return Number.isFinite(n) && n > 0 ? n : NaN;
+    }
+
+    // /guardrails [reset [watchdog|cost_ceiling|all] [+budget]]
     // — the watchdog and cost-ceiling trip state, and the operator
-    // reset for them (core-agent#670/#671). Gated on features.
+    // reset for them (core-agent#670/#671/#1275). Gated on features.
     // guardrails, which is the one flag in this table that a real
     // backend actually turns off.
     async function cmdGuardrails(args) {
       if ((args[0] || '').toLowerCase() === 'reset') {
-        const guardrail = args[1] || undefined;
-        const budget = args[2] !== undefined ? Number(args[2]) : undefined;
+        let guardrail = args[1] || undefined;
+        let budget = NaN;
+        if (args[2] !== undefined) {
+          budget = parseBudgetToken(args[2]);
+          if (!Number.isFinite(budget)) {
+            addSystemMessage(
+              `Invalid budget "${args[2]}" — pass a positive USD amount (e.g. /guardrails reset cost_ceiling +5).`
+            );
+            return;
+          }
+        } else if (args[1] !== undefined) {
+          const looksNumeric =
+            /^[+-]?\d/.test(args[1]) || args[1].startsWith('+') || args[1].startsWith('-');
+          if (looksNumeric) {
+            const directBudget = parseBudgetToken(args[1]);
+            if (!Number.isFinite(directBudget)) {
+              addSystemMessage(
+                `Invalid budget "${args[1]}" — pass a positive USD amount (e.g. /guardrails reset +5).`
+              );
+              return;
+            }
+            guardrail = undefined;
+            budget = directBudget;
+          }
+        }
         try {
           const r = await client.resetGuardrails({
             guardrail,
@@ -3386,13 +3570,18 @@ window.MastTerminal = (function () {
             // A tripped ceiling freezes the input; clearing the flag is
             // what makes the reset mean anything from in here.
             session.setCostCeilingHit(false);
+            if (r.guardrails) session.applyGuardrails(r.guardrails);
             // And the banner: a reset is the way out of a halt, and the
             // server's answer is the only thing allowed to take it down.
             refreshGuardrails();
-            addSystemMessage(
-              'Guardrails reset: ' +
-                (r.reset && r.reset.length ? r.reset.join(', ') : '(nothing tripped)')
-            );
+            if (r.message) {
+              addSystemMessage(r.message);
+            } else {
+              addSystemMessage(
+                'Guardrails reset: ' +
+                  (r.reset && r.reset.length ? r.reset.join(', ') : '(nothing tripped)')
+              );
+            }
           } else {
             // 409, not a failure: the reset would re-trip immediately.
             addSystemMessage(
@@ -3672,6 +3861,9 @@ window.MastTerminal = (function () {
       },
       {
         name: 'subagents',
+        // Do NOT alias singular 'subagent': core-agent advertises /subagent as a
+        // server-side slash command (POST /slash/subagent) for spawning specialists.
+        aliases: ['sub'],
         usage: '/subagents [events <name> | stop <name>]',
         help: 'Configured subagents; `events` to drill in, `stop` to halt one',
         run: cmdSubagents,

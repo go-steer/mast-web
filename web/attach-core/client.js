@@ -422,12 +422,17 @@ window.AttachClient = (function () {
     // See core-agent pkg/attach/handlers_create_session.go.
     async createSession() {
       const res = await this._post('/sessions', {});
-      return {
+      const out = {
         id: res.sessionID || res.session_id || '',
         app: res.app || res.app_name || '',
         user: res.user || res.user_id || '',
         url: res.url || '',
       };
+      if (typeof res.max_inject_bytes === 'number' && res.max_inject_bytes > 0) {
+        this.maxInjectBytes = res.max_inject_bytes;
+        out.maxInjectBytes = res.max_inject_bytes;
+      }
+      return out;
     }
 
     // DELETE /sessions/{app}/{sid} — hard-deletes a session. 204 on
@@ -607,6 +612,11 @@ window.AttachClient = (function () {
         // turn-error, so a client without this listener goes blind to
         // halts against a current daemon (v0.6 plan §2).
         'guardrail-trip',
+        // v1.21.0 (core-agent#713) — behavioral or progress-based
+        // watchdog alert (warn or critical), non-terminal. Surfaces
+        // early cost-rate and near-duplicate tool-call warnings before
+        // a session ceiling or halt.
+        'watchdog-alert',
       ];
       // Capture the generation at listener-registration time so events
       // arriving after a selectSession() bump are tagged with the OLD
@@ -1129,6 +1139,12 @@ window.AttachClient = (function () {
     // Will pause state arrive on the stream? Gate RENDERING on this.
     emitsPauseEvents() {
       return emitsEvent(this.capabilities, 'pause');
+    }
+
+    // Will non-terminal watchdog-alert frames (v1.21.0, core-agent#713)
+    // arrive on the stream?
+    emitsWatchdogAlerts() {
+      return emitsEvent(this.capabilities, 'watchdog-alert');
     }
 
     // Can this agent actually hold? Gate the pause/resume CONTROLS on

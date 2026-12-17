@@ -170,6 +170,12 @@ window.MastState.createSession = (function () {
     // a cut (v0.6 plan §2). An absent key is stored as null — unknown.
     lastGuardrailTrip: null,
 
+    // Last `watchdog-alert` event (v1.21.0, core-agent#713), or null.
+    //   { signal, severity, scope, reason, cleared, receivedAt }
+    // Non-terminal: early cost-rate and near-duplicate tool-call warnings
+    // before any ceiling or halt.
+    lastWatchdogAlert: null,
+
     // Last GET /guardrails body, or null until one is read. Its `halted` is
     // the only authority on whether the session refuses turns (v0.6 #111);
     // the per-guardrail `tripped` / `reason` say which and why.
@@ -245,6 +251,18 @@ window.MastState.createSession = (function () {
   // label and currentSession are known before the first frame arrives,
   // and a terminal that had to set them after the fact would render one
   // frame of the wrong prefix.
+  // Protocol v1.22.0 (core-agent#939) switched optional time.Time fields
+  // to omitzero so unset timestamps are omitted instead of serialized as
+  // Go's year-1 zero instant ("0001-01-01T00:00:00Z"). Mixed-vintage
+  // daemons can emit either, so normalize both to null.
+  const ZERO_TIME_RE = /^0001-01-01T00:00:00(\.0+)?Z$/;
+  function nonZeroTimestamp(v) {
+    if (typeof v !== 'string') return null;
+    const s = v.trim();
+    if (!s || ZERO_TIME_RE.test(s)) return null;
+    return s;
+  }
+
   function createSession(opts) {
     const cfg = opts || {};
     const initialSessionState = { ...baseSessionState, ...cfg };
@@ -323,7 +341,7 @@ window.MastState.createSession = (function () {
           paused,
           // `at` is the transition; on a resume there's no "since" left
           // to hold, so it clears rather than going stale.
-          since: paused ? d.at || null : null,
+          since: paused ? nonZeroTimestamp(d.at) : null,
           reason: paused ? d.reason || '' : '',
           // Absent `interrupted` on a paused frame means false — a
           // plain /pause, or an interrupt that landed while idle.
@@ -348,7 +366,7 @@ window.MastState.createSession = (function () {
       store.set({
         pause: {
           paused,
-          since: paused ? st.paused_since || s.pause.since || null : null,
+          since: paused ? nonZeroTimestamp(st.paused_since) || s.pause.since || null : null,
           reason: paused ? st.pause_reason || s.pause.reason || '' : '',
           interrupted: paused ? !!st.interrupted : false,
           // A poll reports the gate, not how it last opened; keep what
@@ -442,6 +460,22 @@ window.MastState.createSession = (function () {
       });
     }
 
+    // recordWatchdogAlert consumes a `watchdog-alert` frame (v1.21.0,
+    // core-agent#713). Non-terminal advisory or critical watchdog signal.
+    function recordWatchdogAlert(data) {
+      const d = data || {};
+      store.set({
+        lastWatchdogAlert: {
+          signal: typeof d.signal === 'string' ? d.signal : '',
+          severity: typeof d.severity === 'string' ? d.severity : '',
+          scope: typeof d.scope === 'string' ? d.scope : '',
+          reason: typeof d.reason === 'string' ? d.reason : '',
+          cleared: d.cleared === true,
+          receivedAt: new Date().toISOString(),
+        },
+      });
+    }
+
     function setSessions(sessions) {
       store.set({ sessions });
     }
@@ -526,6 +560,7 @@ window.MastState.createSession = (function () {
       applyStatusSnapshot,
       recordWake,
       recordGuardrailTrip,
+      recordWatchdogAlert,
       applyGuardrails,
       applyAgents,
       setSessions,

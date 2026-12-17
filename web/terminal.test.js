@@ -2724,4 +2724,195 @@ describe('MastTerminal built-ins', () => {
       });
     });
   });
+
+  describe('core-agent v1.21–v1.22 & core-tui v0.32 sync', () => {
+    it('renders non-terminal watchdog-alert events and suppresses cleared alerts', () => {
+      const { term, client, text } = mount();
+      client.feed({
+        type: 'watchdog-alert',
+        data: {
+          signal: 'spend-without-progress',
+          severity: 'warn',
+          reason: 'spent $0.62 over 10 turns',
+        },
+        gen: client.sessionGen,
+      });
+      expect(term.session.get().lastWatchdogAlert.signal).toBe('spend-without-progress');
+      const alertEl = term.out.querySelector('.watchdog-alert');
+      expect(alertEl).not.toBeNull();
+      expect(alertEl.dataset.severity).toBe('warn');
+      expect(text()).toContain('watchdog alert · spend-without-progress · warn');
+      expect(text()).toContain('spent $0.62 over 10 turns');
+
+      client.feed({
+        type: 'watchdog-alert',
+        data: {
+          signal: 'tools-without-text',
+          severity: 'warn',
+          cleared: true,
+          reason: 'superseded by text',
+        },
+        gen: client.sessionGen,
+      });
+      expect(term.out.querySelectorAll('.watchdog-alert').length).toBe(1);
+    });
+
+    it('supports /guardrail reset +<usd> shorthand and /subagent alias', async () => {
+      const { term, client, text } = mount({ features: { guardrails: true } });
+      client.resetGuardrails = async (req) => {
+        client.calls.push({ name: 'resetGuardrails', args: [req] });
+        return { ok: true, reset: ['cost_ceiling'], message: 'Raised daily ceiling by $5.00.' };
+      };
+      await term.submit('/guardrail reset +5');
+      expect(client.calls.find((c) => c.name === 'resetGuardrails').args).toEqual([
+        { guardrail: undefined, additionalBudgetUsd: 5 },
+      ]);
+      expect(text()).toContain('Raised daily ceiling by $5.00.');
+
+      client.listConfiguredSubagents = async () => {
+        client.calls.push({ name: 'listConfiguredSubagents', args: [] });
+        return [{ name: 'triage', model: 'flash', modes: ['async'], description: 'Triage alerts' }];
+      };
+      await term.submit('/sub');
+      expect(client.calls.map((c) => c.name)).toContain('listConfiguredSubagents');
+      expect(text()).toContain('triage');
+    });
+
+    it('clicking a subagent row in the running-subagents bar inspects its turn log (R-SUB-6)', async () => {
+      const { term, client, text } = mount();
+      client.listSessions = async () => [{ id: 's1', app: 'core-agent' }];
+      client.listAgents = async () => [
+        {
+          id: 'a1',
+          name: 'watcher',
+          status: 'running',
+          started_at: new Date().toISOString(),
+          next_wake_at: '0001-01-01T00:00:00Z',
+          last_report: 'checking pods',
+        },
+      ];
+      client.getSubagentEvents = async (app, name) => {
+        client.calls.push({ name: 'getSubagentEvents', args: [app, name] });
+        return {
+          events: [
+            { seq: 1, event: { Author: 'assistant', Content: { parts: [{ text: 'hi' }] } } },
+          ],
+          next_since: 2,
+          truncated: false,
+        };
+      };
+      await term.refreshStatus();
+      await Promise.resolve();
+      const row = term.el.querySelector('.term-agent');
+      expect(row).not.toBeNull();
+      // Year-1 zero next_wake_at must not classify as scheduled.
+      expect(row.dataset.scheduled).toBeUndefined();
+      expect(row.getAttribute('role')).toBe('button');
+      row.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(client.calls.find((c) => c.name === 'getSubagentEvents').args).toEqual([
+        'core-agent',
+        'watcher',
+      ]);
+      expect(text()).toContain('Subagent "watcher"');
+    });
+
+    it('ends an in-flight active turn when a hold is abandoned (#379 parity)', async () => {
+      const { term, client } = mount({ features: { pause: true } });
+      client.inject = async () => ({ ok: true });
+      const turnPromise = term.submit('check pods');
+      await Promise.resolve();
+      expect(term.connection.isRunning()).toBe(true);
+      expect(term.connection.getActiveTurn()).not.toBeNull();
+
+      // Simulate an abandon pause event arriving (even if poll already cleared paused).
+      client.feed({
+        type: 'pause',
+        data: { state: 'resumed', mode: 'abandon' },
+        gen: client.sessionGen,
+      });
+      const res = await turnPromise;
+      expect(res).toEqual({ ok: false, canceled: true, error: 'turn canceled' });
+      expect(term.connection.isRunning()).toBe(false);
+      expect(term.connection.getActiveTurn()).toBeNull();
+    });
+
+    it('preserves server-advertised /subagent routing without shadowing it', async () => {
+      const { term, client } = mount({ slashCommands: ['subagent'] });
+      await term.submit('/subagent researcher investigate pods');
+      const post = client.calls.find((c) => c.name === '_post');
+      expect(post).toBeDefined();
+      expect(post.args[0]).toContain('/slash/subagent');
+      expect(client.calls.map((c) => c.name)).not.toContain('listConfiguredSubagents');
+    });
+
+    it('rejects non-positive or malformed /guardrails reset budgets locally', async () => {
+      const { term, client, text } = mount({ features: { guardrails: true } });
+      await term.submit('/guardrails reset +0');
+      await term.submit('/guardrails reset -5');
+      await term.submit('/guardrails reset cost_ceiling 5usd');
+      expect(client.calls.map((c) => c.name)).not.toContain('resetGuardrails');
+      expect(text()).toContain('Invalid budget "+0"');
+      expect(text()).toContain('Invalid budget "-5"');
+      expect(text()).toContain('Invalid budget "5usd"');
+    });
+
+    it('patches running-subagents rows in place across refreshes so DOM identity and focus survive', async () => {
+      const { term, client } = mount();
+      let report = 'step 1';
+      client.listAgents = async () => [
+        {
+          id: 'a1',
+          name: 'watcher',
+          status: 'running',
+          started_at: new Date().toISOString(),
+          last_report: report,
+        },
+      ];
+      await term.refreshStatus();
+      await Promise.resolve();
+      const firstRow = term.el.querySelector('.term-agent');
+      firstRow.focus();
+      expect(document.activeElement).toBe(firstRow);
+
+      report = 'step 2';
+      await term.refreshStatus();
+      await Promise.resolve();
+      const secondRow = term.el.querySelector('.term-agent');
+      expect(secondRow).toBe(firstRow);
+      expect(document.activeElement).toBe(firstRow);
+      expect(secondRow.textContent).toContain('step 2');
+    });
+
+    it('does not let a delayed SSE abandon echo cancel a newly submitted turn', async () => {
+      const { term, client } = mount({ features: { pause: true } });
+      client.resume = async () => ({ resumed: true, mode: 'abandon' });
+      client.inject = async () => ({ ok: true });
+      await term.submit('/abandon');
+      const newTurn = term.submit('next task');
+      await Promise.resolve();
+      expect(term.connection.isRunning()).toBe(true);
+
+      // Delayed SSE echo of the earlier local abandon arrives after next task started.
+      client.feed({
+        type: 'pause',
+        data: { state: 'resumed', mode: 'abandon' },
+        gen: client.sessionGen,
+      });
+      expect(term.connection.isRunning()).toBe(true);
+      expect(term.connection.getActiveTurn()).not.toBeNull();
+
+      // Finish the new turn normally.
+      client.feed({
+        type: 'turn-complete',
+        data: { model: 'gemini', tokens_in: 1, tokens_out: 1, latency_ms: 10 },
+        gen: client.sessionGen,
+      });
+      await new Promise((r) => setTimeout(r, 150));
+      const res = await newTurn;
+      expect(res.ok).toBe(true);
+    });
+  });
 });

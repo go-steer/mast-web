@@ -43,7 +43,7 @@ const defaultMockFixture = "001-happy-turn"
 // parked sessions (#68). Nothing was wrong with any individual test.
 // The problem was that no test asserted the mock was current, so being
 // out of date was not a failure condition.
-const wireProtocolVersion = "1.20.0"
+const wireProtocolVersion = "1.22.0"
 
 // mockPublishedEvents are the SSE events the mock emits from its own
 // handlers rather than from fixture replay — the pause gate's
@@ -51,8 +51,8 @@ const wireProtocolVersion = "1.20.0"
 // be tested against these if the mock advertises them, so the guard
 // checks that it does.
 // guardrail-trip (1.13.0) is published by POST /_mock/guardrail-trip,
-// the same way an inject provokes a wake.
-var mockPublishedEvents = []string{"pause", "wake", "guardrail-trip"}
+// and watchdog-alert (1.21.0) by POST /_mock/watchdog-alert.
+var mockPublishedEvents = []string{"pause", "wake", "guardrail-trip", "watchdog-alert"}
 
 // mockHandler serves the fake attach-protocol endpoints the SPA hits
 // during connect + normal operation. Fed from JSONL conformance
@@ -392,9 +392,10 @@ func registerMockRoutes(mux *http.ServeMux, h *mockHandler) {
 	// A prompt that ends without an answer — the approval timeout ran
 	// out, or its turn was cut — so 1.14.0's two 410s can be provoked.
 	mux.HandleFunc("POST /_mock/perms-prompt-end", h.endPrompt)
-	// A guardrail trip on demand (1.13.0), and the reset that clears
-	// whatever a spec tripped. See mock_guardrails.go.
+	// A guardrail trip on demand (1.13.0), watchdog alert (1.21.0), and
+	// the reset that clears whatever a spec tripped. See mock_guardrails.go.
 	mux.HandleFunc("POST /_mock/guardrail-trip", h.raiseGuardrailTrip)
+	mux.HandleFunc("POST /_mock/watchdog-alert", h.raiseWatchdogAlert)
 	mux.HandleFunc("DELETE /_mock/guardrails", h.resetGuardrailState)
 	// The live subagent roster on demand (v0.7). See mock_roster.go.
 	mux.HandleFunc("POST /_mock/subagent", h.upsertSubagent)
@@ -506,10 +507,11 @@ func (h *mockHandler) createSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"app":       mockSession["app"],
-		"user":      c.identity,
-		"sessionID": "smoke-session-2",
-		"url":       "http://" + r.Host + "/sessions/" + mockSession["app"].(string) + "/smoke-session-2",
+		"app":              mockSession["app"],
+		"user":             c.identity,
+		"sessionID":        "smoke-session-2",
+		"url":              "http://" + r.Host + "/sessions/" + mockSession["app"].(string) + "/smoke-session-2",
+		"max_inject_bytes": 65536,
 	})
 }
 

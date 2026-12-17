@@ -81,6 +81,7 @@ func TestUpstream_FixturesCarryTheCapturesVerbatim(t *testing.T) {
 		{"013-guardrail-trip-cut", "guardrail-trip", "guardrail-trip-cut-v1.19.0.json"},
 		{"013-guardrail-trip-cut", "turn-error", "turn-error-v1.19.0.json"},
 		{"014-guardrail-trip-boundary", "guardrail-trip", "guardrail-trip-boundary-v1.13.0.json"},
+		{"017-watchdog-alert", "watchdog-alert", "watchdog-alert-v1.21.0.json"},
 	} {
 		got := framesOf(t, tc.fixture, tc.event)
 		if len(got) != 1 {
@@ -129,5 +130,33 @@ func TestUpstream_DowngradedRespondHasTheCapturedShape(t *testing.T) {
 	}
 	if g, want := keysOf(got), keysOf(upstreamCapture(t, "rest-perms-respond-v2.json")); !reflect.DeepEqual(g, want) {
 		t.Errorf("respond keys %v, upstream %v", g, want)
+	}
+}
+
+func TestUpstream_WatchdogAlertHasTheCapturedShape(t *testing.T) {
+	srv := newMockServer(t)
+	frames, closeStream := attached(t, srv, "smoke-session")
+	defer closeStream()
+
+	postJSON(t, srv, "/_mock/watchdog-alert", `{"session":"smoke-session"}`)
+	alert := awaitFrame(t, frames, "watchdog-alert")
+	if got, want := keysOf(alert.Data), keysOf(upstreamCapture(t, "watchdog-alert-v1.21.0.json")); !reflect.DeepEqual(got, want) {
+		t.Errorf("watchdog-alert keys %v, upstream %v", got, want)
+	}
+}
+
+func TestUpstream_CreateSessionHasTheCapturedShape(t *testing.T) {
+	srv := newMockServer(t)
+	resp := asCaller(t, http.MethodPost, srv.URL+"/sessions", mockDefaultCaller, strings.NewReader(`{}`))
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /sessions status = %d, want 201", resp.StatusCode)
+	}
+	var got map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if g, want := keysOf(got), keysOf(upstreamCapture(t, "rest-create-session-v2.json")); !reflect.DeepEqual(g, want) {
+		t.Errorf("createSession keys %v, upstream %v", g, want)
 	}
 }

@@ -47,6 +47,9 @@ RUN mkdir -p internal/webui/dist && cp -R web/. internal/webui/dist/
 
 # ── go-stage ───────────────────────────────────────────────────────────
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS go-stage
+# The golang image sets GOTOOLCHAIN=local; auto fetches go.mod's Go when a
+# cached image is an older patch than go.mod asks for.
+ENV GOTOOLCHAIN=auto
 WORKDIR /src
 
 # Module deps first for layer caching.

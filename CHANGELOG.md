@@ -27,29 +27,34 @@ message.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.8.0] - 2026-12-17
+
+Attach protocol v1.21.0–v1.22.0 sync, `core-tui` v0.32 parity, and release
+license/SBOM compliance (folding in the untagged license and SBOM work
+previously staged under v0.7.1).
+
 ### Added
 
 - **Attach protocol v1.21.0–v1.22.0 sync.** *[embedders]* *[hosting]*
-  - Subscribe to and render non-terminal `watchdog-alert` SSE frames (v1.21.0, `core-agent#713`) with warn/critical severity styling and suppression of `cleared: true` alerts, plus conformance fixture `017-watchdog-alert` and mock endpoint `POST /_mock/watchdog-alert`.
-  - Preserve `max_inject_bytes` from `POST /sessions` responses (v1.22.0, `core-agent#1678`) in `AttachClient.createSession()` and the mock server.
-  - Render turn and rolling 24h daily cost ceilings (`max_turn_usd`, `daily_cost_usd` / `max_daily_usd`) and `would_retrip` hints in `/guardrails` (`core-agent#1275`), and accept `/guardrails reset +<usd>` shorthand matching `core-tui`.
+  - Subscribe to and render non-terminal `watchdog-alert` SSE frames (v1.21.0,
+    `core-agent#713`) with warn/critical severity styling and suppression of
+    `cleared: true` alerts, plus conformance fixture `017-watchdog-alert` and
+    mock endpoint `POST /_mock/watchdog-alert`. (#157)
+  - Preserve `max_inject_bytes` from `POST /sessions` responses (v1.22.0,
+    `core-agent#1678`) in `AttachClient.createSession()` and the mock server.
+    (#157)
+  - Render turn and rolling 24h daily cost ceilings (`max_turn_usd`,
+    `daily_cost_usd` / `max_daily_usd`) and `would_retrip` hints in
+    `/guardrails` (`core-agent#1275`), and accept `/guardrails reset +<usd>`
+    shorthand matching `core-tui`. (#157)
 - **Running-subagents bar click-to-inspect & `/sub` alias.** *[embedders]*
-  - Clicking (or pressing Enter/Space on) a row in the running-subagents bar now opens that subagent's persisted turn log, matching `core-tui` v0.32.0 (`R-SUB-6`).
-  - Added `/sub` alias for `/subagents` (preserving server-advertised `/subagent` for specialist spawning).
-
-### Fixed
-
-- **Clear active turn on `/abandon`.** *[embedders]* Resuming a held session with `mode: "abandon"` (either via `/abandon` / the Abandon button or an unsolicited `pause` SSE frame) now cleanly ends any in-flight active turn so the thinking indicator and elapsed timer never wedge (parity with `core-tui#379`).
-- **Tolerate Go year-1 zero timestamps alongside omitted v1.22.0 `omitzero` fields.** *[embedders]* Both absent fields and `"0001-01-01T00:00:00Z"` on `paused_since` / `next_wake_at` normalize to unset so mixed-vintage daemons never show bogus scheduled wakes or timestamps (`core-agent#939`).
-
-## [0.7.1] - 2026-12-11
-
-Release-compliance patch with third-party license notices for embedded and
-hosted artifacts, permissive-license CI enforcement, and container image SBOM
-attestations. No UI or attach-protocol changes since v0.7.0.
-
-### Added
-
+  - Clicking (or pressing Enter/Space on) a row in the running-subagents bar
+    now opens that subagent's persisted turn log, matching `core-tui` v0.32.0
+    (`R-SUB-6`). (#157)
+  - Added `/sub` alias for `/subagents` (preserving server-advertised
+    `/subagent` for specialist spawning). (#157)
 - **Third-party license notices for vendored browser libraries.** *[embedders]*
   Added `web/vendor/THIRD_PARTY_LICENSES.txt` with full upstream license texts
   and copyright notices for `marked` (12.0.2), `marked-highlight` (2.2.4), and
@@ -65,6 +70,18 @@ attestations. No UI or attach-protocol changes since v0.7.0.
   against permissive licenses (`Apache-2.0`, `MIT`, `BSD-2-Clause`,
   `BSD-3-Clause`, `ISC`) and verifying `web/vendor/THIRD_PARTY_LICENSES.txt`
   covers every vendored browser asset. (#154)
+
+### Fixed
+
+- **Clear active turn on `/abandon`.** *[embedders]* Resuming a held session
+  with `mode: "abandon"` (either via `/abandon` / the Abandon button or an
+  unsolicited `pause` SSE frame) now cleanly ends any in-flight active turn so
+  the thinking indicator and elapsed timer never wedge (parity with
+  `core-tui#379`). (#157)
+- **Tolerate Go year-1 zero timestamps alongside omitted v1.22.0 `omitzero`
+  fields.** *[embedders]* Both absent fields and `"0001-01-01T00:00:00Z"` on
+  `paused_since` / `next_wake_at` normalize to unset so mixed-vintage daemons
+  never show bogus scheduled wakes or timestamps (`core-agent#939`). (#157)
 
 ## [0.7.0] - 2026-10-10
 
@@ -826,8 +843,8 @@ First release of `mast-web-<tag>.tar.gz` as the canonical artifact for
 downstream agent binaries to fetch and embed via `go:embed`. See
 [`docs/web-design.md`](docs/web-design.md) for how the embedding works.
 
-[Unreleased]: https://github.com/go-steer/mast-web/compare/v0.7.1...HEAD
-[0.7.1]: https://github.com/go-steer/mast-web/compare/v0.7.0...v0.7.1
+[Unreleased]: https://github.com/go-steer/mast-web/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/go-steer/mast-web/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/go-steer/mast-web/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/go-steer/mast-web/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/go-steer/mast-web/compare/v0.4.0...v0.5.0

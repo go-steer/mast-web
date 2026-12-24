@@ -27,6 +27,13 @@ message.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.8.1] - 2026-12-24
+
+Inline `/` slash-menu completeness, model/cached/replayed usage on per-turn
+chat footers, and Go 1.26.12 security patch bump.
+
 ### Fixed
 
 - **Inline `/` slash menu now lists every available command.** *[embedders]* *[hosting]*
@@ -34,22 +41,25 @@ message.
   hiding the rest of the built-in commands (`/sessions`, `/guardrails`,
   `/pause`, `/model`, `/usage`, `/whoami`, etc.), shell commands, and all
   server-advertised commands (`/btw`, `/compact`, `/done`, `/replan`,
-  `/subagent`). The scrollable listbox now renders all matching commands and
-  refreshes live when `capabilities` arrives while the menu is open.
+  `/subagent`). The scrollable listbox now renders all matching commands,
+  refreshes live when `capabilities` arrives while the menu is open, keeps focus
+  when dragging the scrollbar, and updates arrow-key selection in place. (#160)
 - **Per-turn chat footers now include model, cached tokens, and replayed usage.** *[embedders]* *[hosting]*
-  Live turn footers now display the turn's model (from `turn-complete.model` or
-  backfilled from `usage-update.last_turn.model`) and cached / cache-write
-  input token counts alongside elapsed time, tokens in/out, and cost. Replayed
-  history turns whose persisted `agent` events carry `UsageMetadata` or
-  `CustomMetadata.usage` also render a turn footer with their tokens, cost (when
-  present), and model without fabricating a duration.
+  Live turn footers now display the turn's served model (preferring
+  `usage-update.last_turn.model` over `turn-complete.model`) and cached /
+  cache-write input token counts alongside elapsed time, tokens in/out, and
+  cost. Replayed history turns whose persisted `agent` events carry
+  `UsageMetadata` or `CustomMetadata.usage` also render a turn footer with
+  their tokens, cost (when present), and model without fabricating a duration.
+  (#160)
 
 ### Security
 
-- **mast-web builds on Go 1.26.12, the latest 1.26 patch.** go.mod's `go`
-  directive moves from 1.26.6, so CI, govulncheck and source builds use a
-  Go with that release's security fixes. Building from source now needs Go
-  1.26.12 or newer, which `GOTOOLCHAIN=auto` (the default) fetches.
+- **mast-web builds on Go 1.26.12, the latest 1.26 patch.** *[hosting]*
+  `go.mod`'s `go` directive moves from `1.26.6`, so CI, `govulncheck`, and
+  source/container builds use a Go toolchain with that release's security
+  fixes. Building from source now needs Go 1.26.12 or newer, which
+  `GOTOOLCHAIN=auto` (the default) fetches. (#159)
 
 ## [0.8.0] - 2026-12-17
 
@@ -865,7 +875,8 @@ First release of `mast-web-<tag>.tar.gz` as the canonical artifact for
 downstream agent binaries to fetch and embed via `go:embed`. See
 [`docs/web-design.md`](docs/web-design.md) for how the embedding works.
 
-[Unreleased]: https://github.com/go-steer/mast-web/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/go-steer/mast-web/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/go-steer/mast-web/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/go-steer/mast-web/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/go-steer/mast-web/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/go-steer/mast-web/compare/v0.5.0...v0.6.0

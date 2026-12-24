@@ -863,7 +863,9 @@ window.SlashRender = (function () {
   function summarizeAgentEvent(event) {
     if (!window.AttachCoreProtocol) return '(event)';
     const parts = [];
-    window.AttachCoreProtocol.fanoutAgentFrame({ event }, (e) => parts.push(e));
+    window.AttachCoreProtocol.fanoutAgentFrame({ event }, (e) => {
+      if (e && e.type !== 'turn-usage') parts.push(e);
+    });
     if (parts.length === 0) return '(empty)';
     return parts
       .map((p) => {

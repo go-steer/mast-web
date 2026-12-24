@@ -27,6 +27,23 @@ message.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Inline `/` slash menu now lists every available command.** *[embedders]* *[hosting]*
+  Typing `/` in the prompt previously truncated the suggestion list to 8 items,
+  hiding the rest of the built-in commands (`/sessions`, `/guardrails`,
+  `/pause`, `/model`, `/usage`, `/whoami`, etc.), shell commands, and all
+  server-advertised commands (`/btw`, `/compact`, `/done`, `/replan`,
+  `/subagent`). The scrollable listbox now renders all matching commands and
+  refreshes live when `capabilities` arrives while the menu is open.
+- **Per-turn chat footers now include model, cached tokens, and replayed usage.** *[embedders]* *[hosting]*
+  Live turn footers now display the turn's model (from `turn-complete.model` or
+  backfilled from `usage-update.last_turn.model`) and cached / cache-write
+  input token counts alongside elapsed time, tokens in/out, and cost. Replayed
+  history turns whose persisted `agent` events carry `UsageMetadata` or
+  `CustomMetadata.usage` also render a turn footer with their tokens, cost (when
+  present), and model without fabricating a duration.
+
 ### Security
 
 - **mast-web builds on Go 1.26.12, the latest 1.26 patch.** go.mod's `go`

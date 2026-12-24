@@ -321,7 +321,12 @@ window.MastTerminal = (function () {
   // identical counts would also have identical costs, so that ambiguity
   // is harmless; a mismatch means the payload describes another turn.
   function lastTurnMatches(lt, tokensIn, tokensOut) {
-    return !!lt && lt.costUSD > 0 && lt.tokensIn === tokensIn && lt.tokensOut === tokensOut;
+    return (
+      !!lt &&
+      lt.tokensIn === tokensIn &&
+      lt.tokensOut === tokensOut &&
+      (lt.costUSD > 0 || lt.tokensInCached > 0 || lt.tokensInCacheWrite > 0 || !!lt.model)
+    );
   }
 
   function mk(tag, cls, text) {
@@ -453,6 +458,9 @@ window.MastTerminal = (function () {
     suggest.id = 'term-suggest-' + Math.random().toString(36).slice(2, 10);
     input.setAttribute('aria-autocomplete', 'list');
     input.setAttribute('aria-controls', suggest.id);
+    // Prevent clicking/dragging the scrollable listbox (scrollbar or
+    // padding) from blurring the prompt input and closing the menu.
+    suggest.addEventListener('mousedown', (e) => e.preventDefault());
     inputRow.appendChild(suggest);
 
     // The hold banner (v1.5.0 §2.8, #70). Between the transcript and
@@ -961,20 +969,36 @@ window.MastTerminal = (function () {
 
     function addTurnFooter(result) {
       const div = mk('div', 'turn-footer');
-      const tokensIn = result.tokens.in || 0;
-      const tokensOut = result.tokens.out || 0;
+      const tokensIn = (result.tokens && result.tokens.in) || 0;
+      const tokensOut = (result.tokens && result.tokens.out) || 0;
+      let tokensInCached = result.tokensInCached || 0;
+      let tokensInCacheWrite = result.tokensInCacheWrite || 0;
       let cost = result.costUSD || 0;
+      let model = result.model || '';
       // turn-complete.cost_usd is optional and core-agent omits it, so
-      // the number usually arrives on usage-update.last_turn — ahead of
-      // this footer existing. See ui.pendingLastTurn.
-      if (cost <= 0 && lastTurnMatches(ui.pendingLastTurn, tokensIn, tokensOut)) {
-        cost = ui.pendingLastTurn.costUSD;
+      // the number (along with cached token counts and served model)
+      // usually arrives on usage-update.last_turn — ahead of this
+      // footer existing. See ui.pendingLastTurn.
+      if (result.totalMs != null && lastTurnMatches(ui.pendingLastTurn, tokensIn, tokensOut)) {
+        if (cost <= 0 && ui.pendingLastTurn.costUSD > 0) cost = ui.pendingLastTurn.costUSD;
+        if (tokensInCached <= 0 && ui.pendingLastTurn.tokensInCached > 0) {
+          tokensInCached = ui.pendingLastTurn.tokensInCached;
+        }
+        if (tokensInCacheWrite <= 0 && ui.pendingLastTurn.tokensInCacheWrite > 0) {
+          tokensInCacheWrite = ui.pendingLastTurn.tokensInCacheWrite;
+        }
+        // Prefer usage-update.last_turn.model (served/billed model) over
+        // turn-complete.model (requested model), matching backfillTurnFooter.
+        if (ui.pendingLastTurn.model) model = ui.pendingLastTurn.model;
         ui.pendingLastTurn = null;
       }
-      div.dataset.totalMs = String(result.totalMs || 0);
+      div.dataset.totalMs = result.totalMs == null ? '' : String(result.totalMs || 0);
       div.dataset.tokensIn = String(tokensIn);
+      div.dataset.tokensInCached = String(tokensInCached);
+      div.dataset.tokensInCacheWrite = String(tokensInCacheWrite);
       div.dataset.tokensOut = String(tokensOut);
       div.dataset.costUsd = String(cost);
+      div.dataset.model = model;
       renderTurnFooter(div);
       place(div);
       scroll();
@@ -982,26 +1006,60 @@ window.MastTerminal = (function () {
     }
 
     function renderTurnFooter(el) {
-      const totalMs = Number(el.dataset.totalMs) || 0;
+      const parts = [];
+      const hasDuration = el.dataset.totalMs !== '';
+      if (hasDuration) {
+        const totalMs = Number(el.dataset.totalMs) || 0;
+        parts.push(`${(totalMs / 1000).toFixed(2)}s`);
+      }
       const tIn = Number(el.dataset.tokensIn) || 0;
       const tOut = Number(el.dataset.tokensOut) || 0;
+      const tCached = Number(el.dataset.tokensInCached) || 0;
+      const tCacheWrite = Number(el.dataset.tokensInCacheWrite) || 0;
       const cost = Number(el.dataset.costUsd) || 0;
-      const parts = [`${(totalMs / 1000).toFixed(2)}s`, `${tIn}↑ / ${tOut}↓ tokens`];
+      const model = el.dataset.model || '';
+      if (hasDuration || tIn > 0 || tOut > 0) {
+        parts.push(`${tIn}↑ / ${tOut}↓ tokens`);
+      }
+      if (tCached > 0) parts.push(`${tCached} cached`);
+      if (tCacheWrite > 0) parts.push(`${tCacheWrite} cache-write`);
       if (cost > 0) parts.push('$' + cost.toFixed(6));
+      if (model) parts.push(model);
       el.textContent = parts.join('  ·  ');
     }
 
     // Back-fills a stamped footer for servers that emit turn-complete
     // before usage-update. No-op when the payload describes a different
-    // turn, or when the displayed cost already matches.
+    // turn, or when nothing on the footer changed.
     function backfillTurnFooter(el, lastTurn) {
       if (!el) return;
       const tokensIn = Number(el.dataset.tokensIn) || 0;
       const tokensOut = Number(el.dataset.tokensOut) || 0;
       if (!lastTurnMatches(lastTurn, tokensIn, tokensOut)) return;
-      if ((Number(el.dataset.costUsd) || 0) === lastTurn.costUSD) return;
-      el.dataset.costUsd = String(lastTurn.costUSD);
-      renderTurnFooter(el);
+      let changed = false;
+      if (lastTurn.costUSD > 0 && (Number(el.dataset.costUsd) || 0) !== lastTurn.costUSD) {
+        el.dataset.costUsd = String(lastTurn.costUSD);
+        changed = true;
+      }
+      if (
+        lastTurn.tokensInCached > 0 &&
+        (Number(el.dataset.tokensInCached) || 0) !== lastTurn.tokensInCached
+      ) {
+        el.dataset.tokensInCached = String(lastTurn.tokensInCached);
+        changed = true;
+      }
+      if (
+        lastTurn.tokensInCacheWrite > 0 &&
+        (Number(el.dataset.tokensInCacheWrite) || 0) !== lastTurn.tokensInCacheWrite
+      ) {
+        el.dataset.tokensInCacheWrite = String(lastTurn.tokensInCacheWrite);
+        changed = true;
+      }
+      if (lastTurn.model && el.dataset.model !== lastTurn.model) {
+        el.dataset.model = lastTurn.model;
+        changed = true;
+      }
+      if (changed) renderTurnFooter(el);
     }
 
     // One search row per turn, accumulating queries, rather than a row
@@ -2255,6 +2313,14 @@ window.MastTerminal = (function () {
       let searchEl = null;
       let sourcesEl = null;
       const seenSources = new Set();
+      const historyUsage = {
+        tokensIn: 0,
+        tokensInCached: 0,
+        tokensInCacheWrite: 0,
+        tokensOut: 0,
+        costUSD: 0,
+        model: '',
+      };
 
       withSink(el, () => {
         turn.events.forEach((ev) => {
@@ -2332,6 +2398,15 @@ window.MastTerminal = (function () {
                 addSystemMessage('Turn error: ' + (d.kind || 'error') + ': ' + (d.message || ''));
               return;
             }
+            case 'turn-usage': {
+              historyUsage.tokensIn += Number(d.tokensIn) || 0;
+              historyUsage.tokensInCached += Number(d.tokensInCached) || 0;
+              historyUsage.tokensInCacheWrite += Number(d.tokensInCacheWrite) || 0;
+              historyUsage.tokensOut += Number(d.tokensOut) || 0;
+              historyUsage.costUSD += Number(d.costUSD) || 0;
+              if (d.model) historyUsage.model = d.model;
+              return;
+            }
             default:
               return;
           }
@@ -2339,6 +2414,18 @@ window.MastTerminal = (function () {
         // A tool call whose result is off the end of the log — the
         // session was interrupted, or the cap cut between the two.
         pendingToolEls.forEach((toolEl) => completeToolMessage(toolEl, 0, 'no result in log', ''));
+        // Render a footer only when the replayed log actually carried
+        // usage metadata (never fabricate a duration).
+        if (historyUsage.tokensIn > 0 || historyUsage.tokensOut > 0 || historyUsage.costUSD > 0) {
+          addTurnFooter({
+            totalMs: null,
+            tokens: { in: historyUsage.tokensIn, out: historyUsage.tokensOut },
+            tokensInCached: historyUsage.tokensInCached,
+            tokensInCacheWrite: historyUsage.tokensInCacheWrite,
+            costUSD: historyUsage.costUSD,
+            model: historyUsage.model,
+          });
+        }
       });
       return el;
     }
@@ -2379,6 +2466,7 @@ window.MastTerminal = (function () {
         case 'capabilities':
           session.setCapabilities(ev.data);
           applyObserverMode((ev.data || {}).features);
+          if (!suggest.hidden) refreshSuggest();
           // The hold's controls are gated on features.pause, which
           // arrives here — a banner drawn before this frame has to be
           // redrawn after it.
@@ -2406,8 +2494,11 @@ window.MastTerminal = (function () {
                 if (ui.destroyed || !u || !u.last_turn || typeof u.last_turn !== 'object') return;
                 const lt = {
                   tokensIn: u.last_turn.tokens_in || 0,
+                  tokensInCached: u.last_turn.tokens_in_cached || 0,
+                  tokensInCacheWrite: u.last_turn.tokens_in_cache_write || 0,
                   tokensOut: u.last_turn.tokens_out || 0,
                   costUSD: u.last_turn.cost_usd || 0,
+                  model: u.last_turn.model || '',
                 };
                 ui.pendingLastTurn = lt;
                 backfillTurnFooter(ui.lastFooter, lt);
@@ -2551,8 +2642,11 @@ window.MastTerminal = (function () {
           if (u.last_turn && typeof u.last_turn === 'object') {
             const lt = {
               tokensIn: u.last_turn.tokens_in || 0,
+              tokensInCached: u.last_turn.tokens_in_cached || 0,
+              tokensInCacheWrite: u.last_turn.tokens_in_cache_write || 0,
               tokensOut: u.last_turn.tokens_out || 0,
               costUSD: u.last_turn.cost_usd || 0,
+              model: u.last_turn.model || '',
             };
             // Either ordering is legal on the wire: back-fill the
             // footer if it already exists, otherwise hold the payload
@@ -2590,6 +2684,7 @@ window.MastTerminal = (function () {
               totalMs: tc.latency_ms || performance.now() - open.startedAt,
               tokens: { in: tc.tokens_in || 0, out: tc.tokens_out || 0 },
               costUSD: typeof tc.cost_usd === 'number' ? tc.cost_usd : 0,
+              model: tc.model || '',
               toolCalls: [],
             });
           }
@@ -2629,6 +2724,11 @@ window.MastTerminal = (function () {
           }
           if (failing) failing.finish(null, new Error(msg));
           else addSystemMessage('Turn error: ' + msg);
+          return;
+        }
+
+        case 'turn-usage': {
+          if (ev.replay) bufferReplay(ev);
           return;
         }
 
@@ -4290,11 +4390,13 @@ window.MastTerminal = (function () {
     // and does nothing else (the next Esc is the shell's again). An
     // accepted row is put in the prompt with a trailing space, not run,
     // the way the palette does it: most commands take arguments.
-    const SUGGEST_MAX = 8;
     const suggestState = { rows: [], sel: -1, dismissedFor: null };
 
     // Prefix matches first, then substring, then the palette's
-    // subsequence match, each in table order.
+    // subsequence match, each in table order. All matching commands are
+    // returned so the scrollable .term-suggest listbox shows every
+    // built-in, shell, and server-advertised command rather than
+    // truncating after the first few built-ins.
     function rankCommands(q) {
       const seen = new Set();
       const prefix = [];
@@ -4308,7 +4410,7 @@ window.MastTerminal = (function () {
         else if (n.includes(q)) sub.push(c);
         else if (subsequence(n, q)) fuzzy.push(c);
       });
-      return prefix.concat(sub, fuzzy).slice(0, SUGGEST_MAX);
+      return prefix.concat(sub, fuzzy);
     }
     function subsequence(s, q) {
       let i = 0;
@@ -4342,6 +4444,19 @@ window.MastTerminal = (function () {
       paintSuggest();
     }
 
+    function updateSuggestSelection() {
+      for (let i = 0; i < suggest.children.length; i += 1) {
+        suggest.children[i].setAttribute('aria-selected', String(i === suggestState.sel));
+      }
+      if (suggestState.sel >= 0) {
+        input.setAttribute('aria-activedescendant', suggest.id + '-' + suggestState.sel);
+        const el = suggest.children[suggestState.sel];
+        if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+      } else {
+        input.removeAttribute('aria-activedescendant');
+      }
+    }
+
     function paintSuggest() {
       suggest.replaceChildren();
       suggestState.rows.forEach((c, i) => {
@@ -4362,13 +4477,7 @@ window.MastTerminal = (function () {
       });
       suggest.hidden = false;
       input.setAttribute('aria-expanded', 'true');
-      if (suggestState.sel >= 0) {
-        input.setAttribute('aria-activedescendant', suggest.id + '-' + suggestState.sel);
-        const el = suggest.children[suggestState.sel];
-        if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
-      } else {
-        input.removeAttribute('aria-activedescendant');
-      }
+      updateSuggestSelection();
     }
 
     function acceptSuggest(i) {
@@ -4388,7 +4497,7 @@ window.MastTerminal = (function () {
         const step = e.key === 'ArrowDown' ? 1 : -1;
         suggestState.sel =
           suggestState.sel < 0 ? (step > 0 ? 0 : n - 1) : (suggestState.sel + step + n) % n;
-        paintSuggest();
+        updateSuggestSelection();
         return true;
       }
       if (e.key === 'Tab' && !e.shiftKey) {

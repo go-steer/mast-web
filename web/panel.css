@@ -943,7 +943,7 @@
   right: 0;
   bottom: 100%;
   margin-bottom: 4px;
-  max-height: 18em; /* SUGGEST_MAX rows at this line height */
+  max-height: 18em; /* ~8 visible rows; scrollable when more match */
   overflow-y: auto;
   line-height: 1.6;
   z-index: 5;

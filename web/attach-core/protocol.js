@@ -97,6 +97,71 @@ window.AttachCoreProtocol = (function () {
     return null;
   }
 
+  function extractEventUsage(ev) {
+    if (!ev || ev.Partial || ev.partial) return null;
+    if (ev.Branch || ev.branch) return null;
+    const meta = ev.CustomMetadata || ev.customMetadata || ev.custom_metadata;
+    if (meta && typeof meta === 'object' && meta.skip_parent_usage === true) return null;
+    const modelFromMeta =
+      meta && typeof meta === 'object' && typeof meta.model_version === 'string'
+        ? meta.model_version
+        : '';
+    const model = ev.ModelVersion || ev.modelVersion || ev.model_version || modelFromMeta || '';
+    const cacheWriteFromMeta =
+      meta && typeof meta === 'object' ? Number(meta.cache_creation_input_tokens ?? 0) || 0 : 0;
+
+    const um = ev.UsageMetadata || ev.usageMetadata || ev.usage_metadata;
+    if (um && typeof um === 'object') {
+      const tokensIn = Number(um.promptTokenCount ?? um.prompt_token_count ?? 0) || 0;
+      const tokensOut = Number(um.candidatesTokenCount ?? um.candidates_token_count ?? 0) || 0;
+      const tokensInCached =
+        Number(um.cachedContentTokenCount ?? um.cached_content_token_count ?? 0) || 0;
+      const customUsage = meta && typeof meta === 'object' ? meta.usage : null;
+      const costUSD =
+        customUsage && typeof customUsage === 'object' && typeof customUsage.cost_usd === 'number'
+          ? customUsage.cost_usd
+          : 0;
+      if (tokensIn > 0 || tokensOut > 0 || costUSD > 0) {
+        return {
+          type: 'turn-usage',
+          data: {
+            tokensIn,
+            tokensInCached,
+            tokensInCacheWrite: cacheWriteFromMeta,
+            tokensOut,
+            costUSD,
+            model,
+          },
+        };
+      }
+    }
+
+    const cu = meta && typeof meta === 'object' ? meta.usage : null;
+    if (cu && typeof cu === 'object') {
+      const tokensIn = Number(cu.input_tokens ?? cu.tokens_in ?? 0) || 0;
+      const tokensOut = Number(cu.output_tokens ?? cu.tokens_out ?? 0) || 0;
+      const tokensInCached = Number(cu.cached_input_tokens ?? cu.tokens_in_cached ?? 0) || 0;
+      const tokensInCacheWrite =
+        Number(cu.tokens_in_cache_write ?? cu.cache_write_tokens ?? cacheWriteFromMeta) || 0;
+      const costUSD = typeof cu.cost_usd === 'number' ? cu.cost_usd : 0;
+      const usageModel = (typeof cu.model === 'string' && cu.model) || model;
+      if (tokensIn > 0 || tokensOut > 0 || costUSD > 0) {
+        return {
+          type: 'turn-usage',
+          data: {
+            tokensIn,
+            tokensInCached,
+            tokensInCacheWrite,
+            tokensOut,
+            costUSD,
+            model: usageModel,
+          },
+        };
+      }
+    }
+    return null;
+  }
+
   function fanoutAgentFrame(frame, emit) {
     if (!frame || !frame.event) return;
     const ev = frame.event;
@@ -104,6 +169,8 @@ window.AttachCoreProtocol = (function () {
     if (!content || !content.parts) {
       const row = failureRow(ev);
       if (row) emit(row);
+      const usage = extractEventUsage(ev);
+      if (usage) emit(usage);
       return;
     }
 
@@ -153,6 +220,9 @@ window.AttachCoreProtocol = (function () {
         continue;
       }
     }
+
+    const usage = extractEventUsage(ev);
+    if (usage) emit(usage);
   }
 
   function parseCapabilities(data) {

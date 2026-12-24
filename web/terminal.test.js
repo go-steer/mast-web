@@ -2915,4 +2915,248 @@ describe('MastTerminal built-ins', () => {
       expect(res.ok).toBe(true);
     });
   });
+
+  describe('slash menu completeness and per-turn inline footers', () => {
+    const prompt = (term) => term.el.querySelector('.term-prompt');
+    const items = (term) =>
+      [...term.el.querySelectorAll('.term-suggest-item .term-suggest-cmd')].map(
+        (n) => n.textContent
+      );
+    function type(term, text) {
+      const el = prompt(term);
+      el.value = text;
+      el.dispatchEvent(new Event('input'));
+    }
+
+    it('lists every gated built-in, shell, and server-advertised command on bare / without truncating at 8', () => {
+      const { term } = mount({
+        features: { pause: true, guardrails: true, mcp: true, specialists: true },
+        slashCommands: ['btw', 'compact', 'done', 'replan', 'subagent'],
+        commands: [{ name: 'theme', usage: '/theme', help: 'Switch theme', run: () => {} }],
+      });
+      type(term, '/');
+      const shown = items(term);
+      expect(shown.length).toBe(term.commands.length);
+      expect(shown.length).toBeGreaterThan(8);
+      // Commands past index 8 in BUILTINS, shell commands, and server-advertised commands all appear.
+      expect(shown).toContain('/model');
+      expect(shown).toContain('/usage');
+      expect(shown).toContain('/whoami');
+      expect(shown).toContain('/theme');
+      expect(shown).toContain('/btw');
+      expect(shown).toContain('/compact');
+      expect(shown).toContain('/done');
+      expect(shown).toContain('/replan');
+      expect(shown).toContain('/subagent');
+    });
+
+    it('refreshes an open / menu when capabilities arrive with new slash_commands', () => {
+      const { term, client } = mount({ slashCommands: [] });
+      type(term, '/');
+      expect(items(term)).not.toContain('/compact');
+
+      client.feed({
+        type: 'capabilities',
+        data: {
+          protocol_version: '1.22.0',
+          slash_commands: ['btw', 'compact'],
+        },
+        gen: client.sessionGen,
+      });
+      expect(items(term)).toContain('/btw');
+      expect(items(term)).toContain('/compact');
+    });
+
+    it('renders model, cached tokens, and cost on live turn footers (both event orderings)', async () => {
+      const { term, client } = mount();
+      // Turn 1: usage-update arrives BEFORE turn-complete (core-agent default).
+      client.feed({
+        type: 'stream-chunk',
+        data: { author: 'core_agent', text: 'first reply' },
+        gen: client.sessionGen,
+      });
+      client.feed({
+        type: 'usage-update',
+        data: {
+          tokens_in_total: 4000,
+          tokens_out_total: 120,
+          cost_usd_total: 0.0024,
+          turns_total: 1,
+          last_turn: {
+            tokens_in: 4000,
+            tokens_in_cached: 2500,
+            tokens_out: 120,
+            cost_usd: 0.0024,
+            model: 'gemini-2.5-flash-002',
+          },
+        },
+        gen: client.sessionGen,
+      });
+      client.feed({
+        type: 'turn-complete',
+        data: {
+          model: 'gemini-2.5-flash',
+          tokens_in: 4000,
+          tokens_out: 120,
+          latency_ms: 850,
+        },
+        gen: client.sessionGen,
+      });
+      await new Promise((r) => setTimeout(r, 450));
+
+      const footers1 = term.el.querySelectorAll('.turn-footer');
+      expect(footers1.length).toBe(1);
+      expect(footers1[0].textContent).toContain('0.85s');
+      expect(footers1[0].textContent).toContain('4000↑ / 120↓ tokens');
+      expect(footers1[0].textContent).toContain('2500 cached');
+      expect(footers1[0].textContent).toContain('$0.002400');
+      // Served/billed model from usage-update.last_turn wins over requested turn-complete.model.
+      expect(footers1[0].textContent).toContain('gemini-2.5-flash-002');
+
+      // Turn 2: turn-complete arrives BEFORE usage-update (backfill path).
+      client.feed({
+        type: 'stream-chunk',
+        data: { author: 'core_agent', text: 'second reply' },
+        gen: client.sessionGen,
+      });
+      client.feed({
+        type: 'turn-complete',
+        data: {
+          tokens_in: 500,
+          tokens_out: 40,
+          latency_ms: 420,
+        },
+        gen: client.sessionGen,
+      });
+      await new Promise((r) => setTimeout(r, 450));
+
+      client.feed({
+        type: 'usage-update',
+        data: {
+          tokens_in_total: 4500,
+          tokens_out_total: 160,
+          cost_usd_total: 0.003,
+          turns_total: 2,
+          last_turn: {
+            tokens_in: 500,
+            tokens_in_cached: 300,
+            tokens_in_cache_write: 50,
+            tokens_out: 40,
+            cost_usd: 0.0006,
+            model: 'claude-sonnet-4-5',
+          },
+        },
+        gen: client.sessionGen,
+      });
+
+      const footers2 = term.el.querySelectorAll('.turn-footer');
+      expect(footers2.length).toBe(2);
+      expect(footers2[1].textContent).toContain('0.42s');
+      expect(footers2[1].textContent).toContain('500↑ / 40↓ tokens');
+      expect(footers2[1].textContent).toContain('300 cached');
+      expect(footers2[1].textContent).toContain('50 cache-write');
+      expect(footers2[1].textContent).toContain('$0.000600');
+      expect(footers2[1].textContent).toContain('claude-sonnet-4-5');
+    });
+
+    it('renders a turn footer for replayed history turns carrying usage metadata without fabricating duration', () => {
+      const { term, client } = mount();
+      // Replayed turn 1: has usage metadata across two LLM steps.
+      client.feed({
+        type: 'stream-chunk',
+        replay: true,
+        ts: '2026-12-23T18:50:00Z',
+        data: { author: 'user', text: '[Inbox]\n- check node\n\n---\n\n' },
+        gen: client.sessionGen,
+      });
+      client.feed({
+        type: 'turn-usage',
+        replay: true,
+        ts: '2026-12-23T18:50:05Z',
+        data: {
+          tokensIn: 1000,
+          tokensInCached: 400,
+          tokensOut: 50,
+          costUSD: 0.0004,
+          model: 'gemini-2.5-flash',
+        },
+        gen: client.sessionGen,
+      });
+      client.feed({
+        type: 'stream-chunk',
+        replay: true,
+        ts: '2026-12-23T18:50:14Z',
+        data: { author: 'core_agent', text: 'Node scaled down normally.' },
+        gen: client.sessionGen,
+      });
+      client.feed({
+        type: 'turn-usage',
+        replay: true,
+        ts: '2026-12-23T18:50:14Z',
+        data: {
+          tokensIn: 1500,
+          tokensInCached: 900,
+          tokensOut: 80,
+          costUSD: 0.0006,
+          model: 'gemini-2.5-flash',
+        },
+        gen: client.sessionGen,
+      });
+      // Replayed turn 2: no usage metadata -> must not fabricate a footer.
+      client.feed({
+        type: 'stream-chunk',
+        replay: true,
+        ts: '2026-12-23T18:55:21Z',
+        data: { author: 'user', text: 'ping' },
+        gen: client.sessionGen,
+      });
+      client.feed({
+        type: 'stream-chunk',
+        replay: true,
+        ts: '2026-12-23T18:55:24Z',
+        data: { author: 'core_agent', text: 'pong' },
+        gen: client.sessionGen,
+      });
+
+      // Trigger history flush via a live frame.
+      client.feed({
+        type: 'stream-chunk',
+        data: { author: 'core_agent', text: 'live' },
+        gen: client.sessionGen,
+      });
+
+      const historyTurns = term.el.querySelectorAll('.replay-history .history-turn');
+      expect(historyTurns.length).toBe(2);
+      const footer1 = historyTurns[0].querySelector('.turn-footer');
+      expect(footer1).not.toBeNull();
+      expect(footer1.textContent).toContain('2500↑ / 130↓ tokens');
+      expect(footer1.textContent).toContain('1300 cached');
+      expect(footer1.textContent).toContain('$0.001000');
+      expect(footer1.textContent).toContain('gemini-2.5-flash');
+      expect(footer1.textContent).not.toMatch(/\d+\.\d{2}s/);
+
+      expect(historyTurns[1].querySelector('.turn-footer')).toBeNull();
+    });
+
+    it('prevents mousedown on .term-suggest from blurring input and updates selection in place on Arrow keys', () => {
+      const { term } = mount({ slashCommands: ['btw', 'compact'] });
+      type(term, '/');
+      const listbox = term.el.querySelector('.term-suggest');
+      const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      listbox.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(true);
+
+      const firstNode = listbox.children[0];
+      const secondNode = listbox.children[1];
+      prompt(term).dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+      );
+      prompt(term).dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+      );
+      expect(listbox.children[0]).toBe(firstNode);
+      expect(listbox.children[1]).toBe(secondNode);
+      expect(secondNode.getAttribute('aria-selected')).toBe('true');
+    });
+  });
 });

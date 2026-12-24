@@ -328,4 +328,132 @@ describe('AttachCoreProtocol', () => {
       expect(at(' 1.12.0 ', '1.10.0')).toBe(true);
     });
   });
+
+  describe('fanoutAgentFrame turn-usage extraction', () => {
+    it('emits turn-usage from UsageMetadata and ModelVersion on non-partial events', () => {
+      const out = [];
+      AttachCoreProtocol.fanoutAgentFrame(
+        {
+          event: {
+            Author: 'core_agent',
+            ModelVersion: 'gemini-2.5-flash',
+            UsageMetadata: {
+              promptTokenCount: 1200,
+              cachedContentTokenCount: 800,
+              candidatesTokenCount: 45,
+            },
+            Content: { parts: [{ text: 'done' }] },
+          },
+        },
+        (e) => out.push(e)
+      );
+      expect(out.map((e) => e.type)).toEqual(['stream-chunk', 'turn-usage']);
+      expect(out[1].data).toEqual({
+        tokensIn: 1200,
+        tokensInCached: 800,
+        tokensInCacheWrite: 0,
+        tokensOut: 45,
+        costUSD: 0,
+        model: 'gemini-2.5-flash',
+      });
+    });
+
+    it('extracts Anthropic cache_creation_input_tokens from CustomMetadata', () => {
+      const out = [];
+      AttachCoreProtocol.fanoutAgentFrame(
+        {
+          event: {
+            Author: 'core_agent',
+            ModelVersion: 'claude-sonnet-4-5',
+            UsageMetadata: {
+              promptTokenCount: 2000,
+              cachedContentTokenCount: 500,
+              candidatesTokenCount: 60,
+            },
+            CustomMetadata: {
+              cache_creation_input_tokens: 300,
+            },
+            Content: { parts: [{ text: 'ok' }] },
+          },
+        },
+        (e) => out.push(e)
+      );
+      expect(out[1].data.tokensInCacheWrite).toBe(300);
+    });
+
+    it('skips turn-usage on side-branch or skip_parent_usage subtask events', () => {
+      const out = [];
+      AttachCoreProtocol.fanoutAgentFrame(
+        {
+          event: {
+            Author: 'core_agent',
+            Branch: 'subtask-1',
+            UsageMetadata: { promptTokenCount: 300, candidatesTokenCount: 10 },
+            Content: { parts: [{ text: 'side' }] },
+          },
+        },
+        (e) => out.push(e)
+      );
+      AttachCoreProtocol.fanoutAgentFrame(
+        {
+          event: {
+            Author: 'core_agent',
+            CustomMetadata: { skip_parent_usage: true },
+            UsageMetadata: { promptTokenCount: 400, candidatesTokenCount: 15 },
+            Content: { parts: [{ text: 'digest' }] },
+          },
+        },
+        (e) => out.push(e)
+      );
+      expect(out.map((e) => e.type)).toEqual(['stream-chunk', 'stream-chunk']);
+    });
+
+    it('falls back to CustomMetadata.model_version and CustomMetadata.usage', () => {
+      const out = [];
+      AttachCoreProtocol.fanoutAgentFrame(
+        {
+          event: {
+            Author: 'core_agent',
+            CustomMetadata: {
+              model_version: 'gemini-3.1-pro',
+              usage: {
+                input_tokens: 500,
+                cached_input_tokens: 200,
+                output_tokens: 30,
+                cost_usd: 0.00125,
+              },
+            },
+            Content: { parts: [{ text: 'answer' }] },
+          },
+        },
+        (e) => out.push(e)
+      );
+      expect(out.map((e) => e.type)).toEqual(['stream-chunk', 'turn-usage']);
+      expect(out[1].data).toEqual({
+        tokensIn: 500,
+        tokensInCached: 200,
+        tokensInCacheWrite: 0,
+        tokensOut: 30,
+        costUSD: 0.00125,
+        model: 'gemini-3.1-pro',
+      });
+    });
+
+    it('skips turn-usage on partial streaming chunks', () => {
+      const out = [];
+      AttachCoreProtocol.fanoutAgentFrame(
+        {
+          event: {
+            Author: 'core_agent',
+            Partial: true,
+            ModelVersion: 'gemini-2.5-flash',
+            UsageMetadata: { promptTokenCount: 100, candidatesTokenCount: 5 },
+            Content: { parts: [{ text: 'chunk' }] },
+          },
+        },
+        (e) => out.push(e)
+      );
+      expect(out.map((e) => e.type)).toEqual(['stream-chunk']);
+    });
+  });
 });

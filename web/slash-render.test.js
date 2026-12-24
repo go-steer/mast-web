@@ -883,5 +883,30 @@ describe('SlashRender', () => {
       expect(SlashRender.summarizeAgentEvent({})).toBe('(empty)');
       delete globalThis.AttachCoreProtocol;
     });
+
+    it('omits turn-usage from subagent summaries against the real protocol parser', () => {
+      const code = readFileSync(join(here, 'attach-core', 'protocol.js'), 'utf8');
+      const prev = globalThis.AttachCoreProtocol;
+      try {
+        new Function('window', code)(globalThis);
+        expect(
+          SlashRender.summarizeAgentEvent({
+            Author: 'sub',
+            ModelVersion: 'gemini-2.5-flash',
+            UsageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20 },
+            Content: { parts: [{ text: 'done' }] },
+          })
+        ).toBe('text: done');
+        expect(
+          SlashRender.summarizeAgentEvent({
+            Author: 'sub',
+            UsageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20 },
+          })
+        ).toBe('(empty)');
+      } finally {
+        if (prev === undefined) delete globalThis.AttachCoreProtocol;
+        else globalThis.AttachCoreProtocol = prev;
+      }
+    });
   });
 });
